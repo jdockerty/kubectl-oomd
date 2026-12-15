@@ -96,19 +96,32 @@ func GetNamespace(configFlags *genericclioptions.ConfigFlags, all bool, givenNam
 	return currentNamespace, nil
 }
 
-// TerminatedPodsFilter is used to filter for pods that contain a terminated container, with an exit code of 137 (OOMKilled).
+// oomKilledReason is the termination reason the kubelet reports when a container
+// was killed by the kernel OOM killer.
+const oomKilledReason = "OOMKilled"
+
+// wasOOMKilled reports whether the container's last termination was caused by the OOM killer.
+//
+// Exit code 137 alone is not sufficient: it only means the process received SIGKILL,
+// which also happens when the kubelet kills a container after a failed liveness probe
+// or an expired termination grace period. Those terminations carry the reason "Error".
+func wasOOMKilled(containerStatus v1.ContainerStatus) bool {
+	// The terminated state may be nil, i.e. not terminated, we must check this first.
+	terminated := containerStatus.LastTerminationState.Terminated
+	return terminated != nil && terminated.Reason == oomKilledReason
+}
+
+// TerminatedPodsFilter is used to filter for pods that contain a container whose last termination was OOMKilled.
 func TerminatedPodsFilter(pods []v1.Pod) []v1.Pod {
 
 	var terminatedPods []v1.Pod
 
 	for _, pod := range pods {
 		for _, containerStatus := range pod.Status.ContainerStatuses {
-
-			// The terminated state may be nil, i.e. not terminated, we must check this first.
-			if terminated := containerStatus.LastTerminationState.Terminated; terminated != nil {
-				if terminated.ExitCode == 137 {
-					terminatedPods = append(terminatedPods, pod)
-				}
+			if wasOOMKilled(containerStatus) {
+				terminatedPods = append(terminatedPods, pod)
+				// Only add each pod once, even if several of its containers were OOMKilled.
+				break
 			}
 		}
 	}
@@ -131,10 +144,10 @@ func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string) (Te
 	for _, pod := range terminatedPods {
 		for _, containerStatus := range pod.Status.ContainerStatuses {
 
-			// Not every container within the pod will be in a terminated state, we skip these ones.
+			// Not every container within the pod was OOMKilled, we skip these ones.
 			// This also means we can use the relevant index to directly access the container,
 			// as we know its index within the container status list.
-			if containerStatus.LastTerminationState.Terminated == nil {
+			if !wasOOMKilled(containerStatus) {
 				continue
 			}
 

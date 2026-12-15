@@ -226,6 +226,24 @@ func TestFilterTerminatedPods(t *testing.T) {
 				},
 			},
 		},
+		v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				// SIGKILLed by the kubelet after failed liveness probes / expired grace period.
+				Name: "livenessKilledPod",
+			},
+			Status: v1.PodStatus{
+				ContainerStatuses: []v1.ContainerStatus{
+					v1.ContainerStatus{
+						LastTerminationState: v1.ContainerState{
+							Terminated: &v1.ContainerStateTerminated{
+								ExitCode: 137,
+								Reason:   "Error",
+							},
+						},
+					},
+				},
+			},
+		},
 	}
 
 	oomed := TerminatedPodsFilter(testPods)
@@ -263,4 +281,39 @@ func TestSortByTimestamp(t *testing.T) {
 
 	t.Log("Pods are in descending order.")
 
+}
+
+func TestWasOOMKilled(t *testing.T) {
+	tests := []struct {
+		name       string
+		terminated *v1.ContainerStateTerminated
+		want       bool
+	}{
+		{name: "not terminated", terminated: nil, want: false},
+		{name: "oom killed", terminated: &v1.ContainerStateTerminated{ExitCode: 137, Reason: "OOMKilled"}, want: true},
+		{name: "sigkill without oom, e.g. liveness probe", terminated: &v1.ContainerStateTerminated{ExitCode: 137, Reason: "Error"}, want: false},
+		{name: "completed", terminated: &v1.ContainerStateTerminated{ExitCode: 0, Reason: "Completed"}, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status := v1.ContainerStatus{LastTerminationState: v1.ContainerState{Terminated: tt.terminated}}
+			assert.Equal(t, tt.want, wasOOMKilled(status))
+		})
+	}
+}
+
+func TestFilterTerminatedPodsAddsPodOnce(t *testing.T) {
+	oomKilled := v1.ContainerStatus{LastTerminationState: v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ExitCode: 137, Reason: "OOMKilled"}}}
+	testPods := []v1.Pod{
+		v1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "multiOomedPod"},
+			Status:     v1.PodStatus{ContainerStatuses: []v1.ContainerStatus{oomKilled, oomKilled}},
+		},
+	}
+
+	oomed := TerminatedPodsFilter(testPods)
+
+	assert.Equal(t, 1, len(oomed))
+	assert.Equal(t, "multiOomedPod", oomed[0].Name)
 }
