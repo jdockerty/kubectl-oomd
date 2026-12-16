@@ -112,7 +112,8 @@ func wasOOMKilled(containerStatus v1.ContainerStatus) bool {
 }
 
 // TerminatedPodsFilter is used to filter for pods that contain a container whose last termination was OOMKilled.
-func TerminatedPodsFilter(pods []v1.Pod) []v1.Pod {
+// A pod is added once per OOMKilled container, unless uniquePods is set, in which case each pod is added only once.
+func TerminatedPodsFilter(pods []v1.Pod, uniquePods bool) []v1.Pod {
 
 	var terminatedPods []v1.Pod
 
@@ -120,8 +121,10 @@ func TerminatedPodsFilter(pods []v1.Pod) []v1.Pod {
 		for _, containerStatus := range pod.Status.ContainerStatuses {
 			if wasOOMKilled(containerStatus) {
 				terminatedPods = append(terminatedPods, pod)
-				// Only add each pod once, even if several of its containers were OOMKilled.
-				break
+				if uniquePods {
+					// Only add each pod once, even if several of its containers were OOMKilled.
+					break
+				}
 			}
 		}
 	}
@@ -130,7 +133,7 @@ func TerminatedPodsFilter(pods []v1.Pod) []v1.Pod {
 }
 
 // BuildTerminatedPodsInfo retrieves the terminated pod information, bundled into a slice of the informational struct.
-func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string) (TerminatedPods, error) {
+func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string, uniquePods bool) (TerminatedPods, error) {
 
 	pods, err := client.CoreV1().Pods(namespace).List(context.Background(), metav1.ListOptions{})
 	if err != nil {
@@ -139,7 +142,7 @@ func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string) (Te
 
 	var terminatedPodsInfo []TerminatedPodInfo
 
-	terminatedPods := TerminatedPodsFilter(pods.Items)
+	terminatedPods := TerminatedPodsFilter(pods.Items, uniquePods)
 
 	for _, pod := range terminatedPods {
 		for _, containerStatus := range pod.Status.ContainerStatuses {
@@ -181,14 +184,14 @@ func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string) (Te
 }
 
 // Run returns the pod information for those that have been OOMKilled, this provides the plugin functionality.
-func Run(configFlags *genericclioptions.ConfigFlags, namespace string) (TerminatedPods, error) {
+func Run(configFlags *genericclioptions.ConfigFlags, namespace string, uniquePods bool) (TerminatedPods, error) {
 
 	clientset, _, err := getK8sClientAndConfig(configFlags)
 	if err != nil {
 		return nil, fmt.Errorf("unable to get Kubernetes client and config: %s", err)
 	}
 
-	terminatedPods, err := BuildTerminatedPodsInfo(clientset, namespace)
+	terminatedPods, err := BuildTerminatedPodsInfo(clientset, namespace, uniquePods)
 	if err != nil {
 		return nil, fmt.Errorf("unable to build terminated pod information: %w", err)
 	}

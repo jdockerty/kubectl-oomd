@@ -114,7 +114,7 @@ func (rc *RequiresClusterTests) TearDownSuite() {
 // TestRunPlugin tests against an initialised cluster with OOMKilled pods that
 // the plugin's functionality works as expected.
 func (rc *RequiresClusterTests) TestRunPlugin() {
-	pods, err := Run(KubernetesConfigFlags, rc.IntegrationTestNamespace)
+	pods, err := Run(KubernetesConfigFlags, rc.IntegrationTestNamespace, false)
 	assert.Nil(rc.T(), err)
 
 	assert.Greater(rc.T(), len(pods), 0, "expected number of failed pods to be greater than 0, got %d", len(pods))
@@ -136,7 +136,7 @@ func (rc *RequiresClusterTests) TestCorrectResources() {
 	manifestReq, manifestLim, err := getMemoryRequestAndLimitFromDeploymentManifest(res.Body, knownIndex)
 	assert.Nil(rc.T(), err) // We don't skip this on failure, as if we got the manifest it should be a Deployment.
 
-	pods, _ := Run(KubernetesConfigFlags, rc.IntegrationTestNamespace)
+	pods, _ := Run(KubernetesConfigFlags, rc.IntegrationTestNamespace, false)
 
 	fmt.Println(manifestReq, manifestLim)
 	podMemoryRequest := pods[knownIndex].Pod.Spec.Containers[knownIndex].Resources.Requests["memory"]
@@ -246,7 +246,7 @@ func TestFilterTerminatedPods(t *testing.T) {
 		},
 	}
 
-	oomed := TerminatedPodsFilter(testPods)
+	oomed := TerminatedPodsFilter(testPods, false)
 
 	assert.Equal(t, 1, len(oomed))
 	assert.Equal(t, "oomedPod", oomed[0].Name)
@@ -303,7 +303,7 @@ func TestWasOOMKilled(t *testing.T) {
 	}
 }
 
-func TestFilterTerminatedPodsAddsPodOnce(t *testing.T) {
+func TestFilterTerminatedPodsUniquePods(t *testing.T) {
 	oomKilled := v1.ContainerStatus{LastTerminationState: v1.ContainerState{Terminated: &v1.ContainerStateTerminated{ExitCode: 137, Reason: "OOMKilled"}}}
 	testPods := []v1.Pod{
 		v1.Pod{
@@ -312,8 +312,23 @@ func TestFilterTerminatedPodsAddsPodOnce(t *testing.T) {
 		},
 	}
 
-	oomed := TerminatedPodsFilter(testPods)
+	tests := []struct {
+		name       string
+		uniquePods bool
+		want       int
+	}{
+		{name: "pod added once per OOMKilled container by default", uniquePods: false, want: 2},
+		{name: "pod added once with unique pods", uniquePods: true, want: 1},
+	}
 
-	assert.Equal(t, 1, len(oomed))
-	assert.Equal(t, "multiOomedPod", oomed[0].Name)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			oomed := TerminatedPodsFilter(testPods, tt.uniquePods)
+
+			assert.Equal(t, tt.want, len(oomed))
+			for _, pod := range oomed {
+				assert.Equal(t, "multiOomedPod", pod.Name)
+			}
+		})
+	}
 }
