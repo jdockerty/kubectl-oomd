@@ -65,6 +65,12 @@ my-app-5bcbcdf97-k8g8g     infoapp          1G          8G        2022-11-07 14:
 my-app-5bcbcdf97-mf65j     infoapp          1G          8G        2022-11-07 14:34:57 +0000 GMT
 ```
 
+By default, a pod is listed once for every container in it that was OOMKilled. Use `--unique-pods` to list each pod only once.
+
+```
+kubectl oomd --unique-pods
+```
+
 Experimental sorting is enabled through the `--sort-field` flag. By default, this is `none`.
 At the moment, only `time` is supported which sorts by termination time of containers, this is mainly
 useful in larger outputs across all namespaces (`-A`), used in conjunction with a pipe to `tail`.

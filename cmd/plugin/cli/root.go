@@ -34,6 +34,10 @@ var (
 	// Only 'time' is supported currently.
 	sortField string
 
+	// Provides the `--unique-pods` flag, which adds each pod only once even when
+	// several of its containers were OOMKilled.
+	uniquePods bool
+
 	// Formatting for table output, similar to other kubectl commands.
 	t = tabwriter.NewWriter(os.Stdout, 10, 1, 5, ' ', 0)
 )
@@ -81,7 +85,7 @@ func RootCmd() *cobra.Command {
 				return fmt.Errorf("unable to retrieve namespace, got %s: %w", ns, err)
 			}
 
-			oomPods, err := plugin.Run(KubernetesConfigFlags, namespace)
+			oomPods, err := plugin.Run(KubernetesConfigFlags, namespace, uniquePods)
 			if err != nil {
 				return errors.Unwrap(err)
 			}
@@ -153,6 +157,7 @@ func RootCmd() *cobra.Command {
 
 	cmd.Flags().StringVar(&sortField, "sort-field", "none", "Sort by particular field. (Only 'time' is supported currently)")
 	cmd.Flags().BoolVar(&noHeaders, "no-headers", false, "Don't print headers")
+	cmd.Flags().BoolVar(&uniquePods, "unique-pods", false, "Add each pod only once, even when several of its containers were OOMKilled")
 	cmd.Flags().BoolVarP(&allNamespaces, "all-namespaces", "A", false, "Show OOMKilled containers across all namespaces")
 	cmd.Flags().BoolVarP(&showVersion, "version", "v", false, "Display version and build information")
 	KubernetesConfigFlags = genericclioptions.NewConfigFlags(true)

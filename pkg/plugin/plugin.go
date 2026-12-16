@@ -96,18 +96,34 @@ func GetNamespace(configFlags *genericclioptions.ConfigFlags, all bool, givenNam
 	return currentNamespace, nil
 }
 
-// TerminatedPodsFilter is used to filter for pods that contain a terminated container, with an exit code of 137 (OOMKilled).
-func TerminatedPodsFilter(pods []v1.Pod) []v1.Pod {
+// oomKilledReason is the termination reason the kubelet reports when a container
+// was killed by the kernel OOM killer.
+const oomKilledReason = "OOMKilled"
+
+// wasOOMKilled reports whether the container's last termination was caused by the OOM killer.
+//
+// Exit code 137 alone is not sufficient: it only means the process received SIGKILL,
+// which also happens when the kubelet kills a container after a failed liveness probe
+// or an expired termination grace period. Those terminations carry the reason "Error".
+func wasOOMKilled(containerStatus v1.ContainerStatus) bool {
+	// The terminated state may be nil, i.e. not terminated, we must check this first.
+	terminated := containerStatus.LastTerminationState.Terminated
+	return terminated != nil && terminated.Reason == oomKilledReason
+}
+
+// TerminatedPodsFilter is used to filter for pods that contain a container whose last termination was OOMKilled.
+// A pod is added once per OOMKilled container, unless uniquePods is set, in which case each pod is added only once.
+func TerminatedPodsFilter(pods []v1.Pod, uniquePods bool) []v1.Pod {
 
 	var terminatedPods []v1.Pod
 
 	for _, pod := range pods {
 		for _, containerStatus := range pod.Status.ContainerStatuses {
-
-			// The terminated state may be nil, i.e. not terminated, we must check this first.
-			if terminated := containerStatus.LastTerminationState.Terminated; terminated != nil {
-				if terminated.ExitCode == 137 {
-					terminatedPods = append(terminatedPods, pod)
+			if wasOOMKilled(containerStatus) {
+				terminatedPods = append(terminatedPods, pod)
+				if uniquePods {
+					// Only add each pod once, even if several of its containers were OOMKilled.
+					break
 				}
 			}
 		}
@@ -117,7 +133,7 @@ func TerminatedPodsFilter(pods []v1.Pod) []v1.Pod {
 }
 
 // BuildTerminatedPodsInfo retrieves the terminated pod information, bundled into a slice of the informational struct.
-func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string) (TerminatedPods, error) {
+func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string, uniquePods bool) (TerminatedPods, error) {
 
 	pods, err := client.CoreV1().Pods(namespace).List(context.Background(), metav1.ListOptions{})
 	if err != nil {
@@ -126,15 +142,15 @@ func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string) (Te
 
 	var terminatedPodsInfo []TerminatedPodInfo
 
-	terminatedPods := TerminatedPodsFilter(pods.Items)
+	terminatedPods := TerminatedPodsFilter(pods.Items, uniquePods)
 
 	for _, pod := range terminatedPods {
 		for _, containerStatus := range pod.Status.ContainerStatuses {
 
-			// Not every container within the pod will be in a terminated state, we skip these ones.
+			// Not every container within the pod was OOMKilled, we skip these ones.
 			// This also means we can use the relevant index to directly access the container,
 			// as we know its index within the container status list.
-			if containerStatus.LastTerminationState.Terminated == nil {
+			if !wasOOMKilled(containerStatus) {
 				continue
 			}
 
@@ -168,14 +184,14 @@ func BuildTerminatedPodsInfo(client *kubernetes.Clientset, namespace string) (Te
 }
 
 // Run returns the pod information for those that have been OOMKilled, this provides the plugin functionality.
-func Run(configFlags *genericclioptions.ConfigFlags, namespace string) (TerminatedPods, error) {
+func Run(configFlags *genericclioptions.ConfigFlags, namespace string, uniquePods bool) (TerminatedPods, error) {
 
 	clientset, _, err := getK8sClientAndConfig(configFlags)
 	if err != nil {
 		return nil, fmt.Errorf("unable to get Kubernetes client and config: %s", err)
 	}
 
-	terminatedPods, err := BuildTerminatedPodsInfo(clientset, namespace)
+	terminatedPods, err := BuildTerminatedPodsInfo(clientset, namespace, uniquePods)
 	if err != nil {
 		return nil, fmt.Errorf("unable to build terminated pod information: %w", err)
 	}
