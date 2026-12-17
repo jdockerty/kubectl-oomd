@@ -26,15 +26,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
       - name: Setup Go
         uses: actions/setup-go@v3
         with:
           go-version: 1.19
       - name: GoReleaser
-        uses: goreleaser/goreleaser-action@v1
+        uses: goreleaser/goreleaser-action@v6
         with:
-          version: latest
-          args: release --rm-dist
+          version: "~> v2"
+          args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   krew-release:
@@ -45,4 +47,4 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v3
       - name: Update new version in krew-index
-        uses: rajatjindal/krew-release-bot@v0.0.39
+        uses: rajatjindal/krew-release-bot@v0.0.51

@@ -18,6 +18,17 @@ spec:
     bin: "oomd"
   - selector:
       matchLabels:
+        os: linux
+        arch: arm64
+    {{addURIAndSha "https://github.com/jdockerty/kubectl-oomd/releases/download/{{ .TagName }}/oomd_linux_arm64.tar.gz" .TagName }}
+    files:
+    - from: "./oomd"
+      to: "."
+    - from: LICENSE
+      to: "."
+    bin: "oomd"
+  - selector:
+      matchLabels:
         os: darwin
         arch: amd64
     {{addURIAndSha "https://github.com/jdockerty/kubectl-oomd/releases/download/{{ .TagName }}/oomd_darwin_amd64.tar.gz" .TagName }}

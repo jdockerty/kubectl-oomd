@@ -14,7 +14,7 @@ Or manually from the [releases](https://github.com/jdockerty/kubectl-oomd/releas
 
 ```shell
 # Download the release for your OS
-wget https://github.com/jdockerty/kubectl-oomd/releases/download/v0.0.7/oomd_linux_amd64.tar.gz
+wget https://github.com/jdockerty/kubectl-oomd/releases/download/v0.0.8/oomd_linux_amd64.tar.gz
 
 # Extract files from the archive
 tar -xvf oomd_linux_amd64.tar.gz
@@ -97,5 +97,5 @@ or simply run
 
     kubectl apply -f https://raw.githubusercontent.com/jdockerty/oomer/main/oomer.yaml
 
-This will create the `oomkilled` namespace and a `Deployment` with pods that continually exit with code `137`,
-in order to be picked up by `oomd`.
+This will create the `oomkilled` namespace and a `Deployment` with pods that continually exceed their memory limit
+and are `OOMKilled`, in order to be picked up by `oomd`.

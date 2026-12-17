@@ -1,3 +1,4 @@
+version: 2
 project_name: oomd
 release:
   github:
@@ -22,9 +23,9 @@ builds:
       - -X github.com/jdockerty/kubectl-oomd/pkg/version.commit={{ .Commit }}
 archives:
   - id: oomd
-    builds:
+    ids:
     - oomd
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
     - goos: windows
-      format: zip
+      formats: [zip]
