@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	appsv1 "k8s.io/api/apps/v1"
 	v1 "k8s.io/api/core/v1"
@@ -29,6 +30,11 @@ const (
 
 	// A manifest which contains the `oomkilled` namespace and `oomer` deployment for testing purposes.
 	forceOOMKilledManifest = "https://raw.githubusercontent.com/jdockerty/oomer/main/oomer.yaml"
+
+	// How long to wait for, and how often to check for, OOMKilled pods to appear
+	// after the `oomer` manifest has been applied.
+	oomKilledWaitTimeout  = 3 * time.Minute
+	oomKilledPollInterval = 5 * time.Second
 )
 
 type RequiresClusterTests struct {
@@ -91,18 +97,25 @@ func getMemoryRequestAndLimitFromDeploymentManifest(r io.Reader, containerIndex 
 	return "", "", fmt.Errorf("unable to get Kind=Deployment from manifest")
 }
 
-func (rc *RequiresClusterTests) SetupTest() {
-	rc.IntegrationTestNamespace = "oomkilled"
-}
-
 func (rc *RequiresClusterTests) SetupSuite() {
+	rc.IntegrationTestNamespace = "oomkilled"
+
 	err := applyOrDeleteOOMKilledManifest(false)
 	if err != nil {
 		rc.T().Fatalf("unable to apply OOMKilled manifest: %s", err)
 	}
 
-	rc.T().Log("Waiting 30 seconds for pods to start being OOMKilled...")
-	time.Sleep(30 * time.Second)
+	// Rather than sleeping for a fixed duration, poll until we observe at least one
+	// OOMKilled pod. How long this takes varies by environment, e.g. a CI runner
+	// may be considerably slower to pull the image and schedule the pods.
+	rc.T().Logf("Waiting up to %s for pods to start being OOMKilled...", oomKilledWaitTimeout)
+	seen := assert.Eventually(rc.T(), func() bool {
+		pods, err := Run(KubernetesConfigFlags, rc.IntegrationTestNamespace, false)
+		return err == nil && len(pods) > 0
+	}, oomKilledWaitTimeout, oomKilledPollInterval, "expected to observe OOMKilled pods in namespace %q", rc.IntegrationTestNamespace)
+	if !seen {
+		rc.T().FailNow()
+	}
 }
 
 // TearDownSuite runs the deletion process against the Namespace and Deployment
@@ -136,7 +149,9 @@ func (rc *RequiresClusterTests) TestCorrectResources() {
 	manifestReq, manifestLim, err := getMemoryRequestAndLimitFromDeploymentManifest(res.Body, knownIndex)
 	assert.Nil(rc.T(), err) // We don't skip this on failure, as if we got the manifest it should be a Deployment.
 
-	pods, _ := Run(KubernetesConfigFlags, rc.IntegrationTestNamespace, false)
+	pods, err := Run(KubernetesConfigFlags, rc.IntegrationTestNamespace, false)
+	require.NoError(rc.T(), err)
+	require.NotEmpty(rc.T(), pods, "expected OOMKilled pods to compare resources against")
 
 	fmt.Println(manifestReq, manifestLim)
 	podMemoryRequest := pods[knownIndex].Pod.Spec.Containers[knownIndex].Resources.Requests["memory"]
